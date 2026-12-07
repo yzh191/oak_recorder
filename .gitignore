@@ -4,3 +4,4 @@ recordings/
 processed_recordings/
 *.pt
 .DS_Store
+venv/
