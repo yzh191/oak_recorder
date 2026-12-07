@@ -34,12 +34,18 @@ with open(imu_csv_path, mode="w", newline="") as imu_file:
         color = oak.create_camera('color', resolution='1080p', fps=30, encode='H265')
         
         # 2. Left and Right mono stereo pair (400p, 30 FPS, hardware H.265 encoded)
-        left = oak.create_camera('left', resolution='400p', fps=30, encode='H265')
-        right = oak.create_camera('right', resolution='400p', fps=30, encode='H265')
+        left = oak.create_camera('left', resolution='780p', fps=30, encode='H265')
+        right = oak.create_camera('right', resolution='780p', fps=30, encode='H265')
 
-        # 3. Stereo Depth / Distance stream aligned to RGB color perspective
+        # 3. Stereo Depth: align to color, enable subpixel mode, and lock 16:9 output size
         stereo = oak.create_stereo(left=left, right=right)
-        stereo.config_stereo(align=color)
+        stereo.config_stereo(
+            align=color,
+            subpixel=True,              # Fixes 32.14 / 16.07 / 10.71 quantization jumps
+            lr_check=True,              # Filters out bad/occluded edge depth pixels
+        )
+        stereo.node.setSubpixelFractionalBits(3)  # 8 sub-pixel steps per pixel (3 or 5)
+        stereo.node.setOutputSize(1280, 720)      # Exact 16:9 match to 1080p color
 
         # 4. IMU stream (BNO086 at 100 Hz)
         imu = oak.create_imu()
@@ -50,12 +56,14 @@ with open(imu_csv_path, mode="w", newline="") as imu_file:
         )
 
         # 5. Record video and depth streams
+        # Tip: Remove left.out.encoded & right.out.encoded if you don't need them—
+        # fewer streams reduces USB/disk load and prevents depth frame drops/drift.
         recorder = oak.record(
             outputs=[
-                color.out.encoded, 
-                left.out.encoded, 
-                right.out.encoded, 
-                stereo.out.depth
+                color.out.encoded,
+                stereo.out.depth,
+                left.out.encoded,
+                right.out.encoded,
             ], 
             path=str(OUTPUT_DIR), 
             record_type=RecordType.VIDEO

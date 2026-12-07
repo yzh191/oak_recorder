@@ -32,7 +32,8 @@ if not depth_candidates:
     raise FileNotFoundError(f"No depth file found in {RECORDING_FOLDER}")
 DEPTH_VIDEO_PATH = depth_candidates[0]
 
-OUTPUT_VIDEO_PATH = OUTPUT_DIR / f"annotated_depth_people_{RECORDING_ID}.mp4"
+OUTPUT_DEPTH_VIDEO_PATH = OUTPUT_DIR / f"annotated_depth_people_{RECORDING_ID}.mp4"
+OUTPUT_COLOR_VIDEO_PATH = OUTPUT_DIR / f"annotated_color_people_{RECORDING_ID}.mp4"
 OUTPUT_CSV_PATH = OUTPUT_DIR / f"people_detections_{RECORDING_ID}.csv"
 
 # Use Medium model for offline processing (better at 20m small objects)
@@ -105,10 +106,15 @@ def depth_to_bgr(depth_frame: np.ndarray) -> np.ndarray:
     return depth_bgr
 
 
-def draw_annotation(frame: np.ndarray, box: tuple, label: str) -> None:
-    """Draw bounding box and label with a dark background for readability over depth colors."""
+def draw_annotation(
+    frame: np.ndarray,
+    box: tuple,
+    label: str,
+    box_color: tuple = (255, 255, 255),
+) -> None:
+    """Draw bounding box and label with a dark background for readability."""
     x1, y1, x2, y2 = map(int, box)
-    cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 255, 255), 2)
+    cv2.rectangle(frame, (x1, y1), (x2, y2), box_color, 2)
 
     font = cv2.FONT_HERSHEY_SIMPLEX
     font_scale = 0.65
@@ -130,7 +136,7 @@ def draw_annotation(frame: np.ndarray, box: tuple, label: str) -> None:
 
 
 def main():
-    print(f"Processing recording #{RECORDING_ID} into annotated depth video from: {RECORDING_FOLDER}")
+    print(f"Processing recording #{RECORDING_ID} into annotated depth & color videos from: {RECORDING_FOLDER}")
     color_cap = cv2.VideoCapture(str(COLOR_VIDEO_PATH))
     depth_cap = cv2.VideoCapture(str(DEPTH_VIDEO_PATH))
     depth_cap.set(cv2.CAP_PROP_CONVERT_RGB, 0)
@@ -140,7 +146,8 @@ def main():
     height = int(color_cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    out_video = cv2.VideoWriter(str(OUTPUT_VIDEO_PATH), fourcc, fps, (width, height))
+    out_depth_video = cv2.VideoWriter(str(OUTPUT_DEPTH_VIDEO_PATH), fourcc, fps, (width, height))
+    out_color_video = cv2.VideoWriter(str(OUTPUT_COLOR_VIDEO_PATH), fourcc, fps, (width, height))
 
     with open(OUTPUT_CSV_PATH, mode="w", newline="") as csv_file:
         writer = csv.writer(csv_file)
@@ -164,7 +171,7 @@ def main():
             # Build the colormapped depth visualization frame
             depth_vis_frame = depth_to_bgr(depth_frame)
 
-            # Run detection & tracking on the RGB frame for accuracy
+            # Run detection & tracking on the clean RGB frame for accuracy
             results = model.track(
                 color_frame,
                 classes=[0],
@@ -175,6 +182,8 @@ def main():
                 persist=True,
                 verbose=False
             )
+
+            color_vis_frame = color_frame.copy()
 
             for r in results:
                 if r.boxes is None:
@@ -202,9 +211,11 @@ def main():
                     ])
 
                     label = f"Person #{track_id} ({conf:.2f}) | {dist_text}"
-                    draw_annotation(depth_vis_frame, (x1, y1, x2, y2), label)
+                    draw_annotation(depth_vis_frame, (x1, y1, x2, y2), label, box_color=(255, 255, 255))
+                    draw_annotation(color_vis_frame, (x1, y1, x2, y2), label, box_color=(0, 255, 0))
 
-            out_video.write(depth_vis_frame)
+            out_depth_video.write(depth_vis_frame)
+            out_color_video.write(color_vis_frame)
             frame_idx += 1
 
             if frame_idx % 100 == 0:
@@ -212,9 +223,11 @@ def main():
 
     color_cap.release()
     depth_cap.release()
-    out_video.release()
+    out_depth_video.release()
+    out_color_video.release()
     CUSTOM_TRACKER_YAML.unlink(missing_ok=True)
-    print(f"Done! Saved depth video to {OUTPUT_VIDEO_PATH}")
+    print(f"Done! Saved depth video to {OUTPUT_DEPTH_VIDEO_PATH}")
+    print(f"Saved color video to {OUTPUT_COLOR_VIDEO_PATH}")
     print(f"Saved CSV to {OUTPUT_CSV_PATH}")
 
 
