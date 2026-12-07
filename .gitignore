@@ -1,3 +1,5 @@
 recordings/
 *.mp4
 *.avi
+processed_recordings/
+*.pt
